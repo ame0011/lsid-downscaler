@@ -18,6 +18,18 @@ Pipeline (per paper Section III):
          w_j = exp(alpha * Cnorm(G(p), I(j)))
      and set J(p) = sum(w_j * I(j)) / sum(w_j).
 
+Color handling:
+  - Image processing is performed in linear RGB (per ImageMagick's guidance that
+    downscaling should be done in linear RGB to avoid gamma artifacts).
+  - Input: if an ICC profile is embedded, it is used to convert to sRGB
+    (ImageCms.profileToProfile, PERCEPTUAL intent); otherwise the image is
+    assumed to be sRGB. The pixel values are then linearized with the sRGB
+    transfer function (EOTF) and converted to a float64 array on a 0-255 scale.
+  - Output: the linear result is converted back to sRGB (ETRF) and, if the
+    input had an ICC profile, converted to that color space and the original
+    profile is embedded in the output. If the input had no profile, the output
+    is saved without one (assumed sRGB on display).
+
 Note on interpretation:
   - The paper does not give an exact pseudocode for the (2s+1)-kernel guide image
     (the phrase "non-overlapping regions" is ambiguous). We apply the uniform
@@ -28,25 +40,65 @@ Note on interpretation:
     channel, as the algorithm is defined for scalar intensity).
 """
 import argparse
+import io
 import time
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageCms
 from scipy.ndimage import uniform_filter
 
 
+def srgb_to_linear(v):
+    """sRGB transfer function (EOTF). v is in [0, 1]."""
+    return np.where(v < 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+
+def srgb_from_linear(v):
+    """sRGB inverse transfer function (ETRF). v is in [0, 1]."""
+    return np.where(v < 0.0031308, 12.92 * v, 1.055 * v ** (1 / 2.4) - 0.055)
+
+
+def profile_from_bytes(icc):
+    """Open an ICC profile given as raw bytes (ImageCms needs a file-like object)."""
+    return ImageCms.getOpenProfile(io.BytesIO(icc))
+
+
 def load_image(path):
+    """Load an image and convert it to linear RGB.
+
+    Returns (linear, original_profile):
+      linear: float64 array of shape (H, W, C), linear RGB values on a 0-255 scale
+      original_profile: bytes of the input's embedded ICC profile, or None
+    """
     img = Image.open(path)
-    if img.mode != "RGB":
-        img = img.convert("RGB")
-    return np.asarray(img, dtype=np.uint8)  # (H, W, C)
+    icc = img.info.get("icc_profile")
+    srgb_profile = ImageCms.createProfile("sRGB")
+    if icc is not None:
+        try:
+            input_profile = profile_from_bytes(icc)
+            img = ImageCms.profileToProfile(
+                img, input_profile, srgb_profile, outputMode="RGB"
+            )
+            original_profile = icc
+        except (ImageCms.PyCMSError, OSError) as e:
+            print(f"warning: could not convert embedded profile to sRGB ({e}); assuming sRGB")
+            if img.mode != "RGB":
+                img = img.convert("RGB")
+            original_profile = None
+    else:
+        if img.mode != "RGB":
+            img = img.convert("RGB")
+        original_profile = None
+    arr = np.asarray(img, dtype=np.float64) / 255.0
+    linear = srgb_to_linear(arr) * 255.0
+    return linear, original_profile
 
 
 def cooccurrence_matrix(ch, K):
-    """256x256 co-occurrence matrix for one channel (uint8 image)."""
+    """256x256 co-occurrence matrix for one channel (float linear image)."""
     H, W = ch.shape
     C = np.zeros((256, 256), dtype=np.int64)
-    ch_i = ch.astype(np.int32)
+    ch_i = np.clip(np.round(ch), 0, 255).astype(np.int32)
     for dy in range(-K, K + 1):
         for dx in range(-K, K + 1):
             y0 = max(0, -dy)
@@ -70,7 +122,7 @@ def guide_image(img, s):
     G = filt[::s, ::s]
     # keep only fully-inside blocks (H//s x W//s); remainder rows/cols are ignored
     G = G[: H // s, : W // s]
-    return np.round(G).astype(np.int32)
+    return np.clip(np.round(G), 0, 255).astype(np.int32)
 
 
 def guided_filter(img, G, Cnorm, s, alpha):
@@ -79,13 +131,14 @@ def guided_filter(img, G, Cnorm, s, alpha):
     H2, W2, _ = G.shape
     out = np.zeros((H2, W2, C), dtype=np.float64)
     for c in range(C):
-        ch = img[..., c].astype(np.int32)
+        ch = img[..., c]  # float64 linear (0-255)
         # (H2, s, W2, s) -> (H2*W2, s*s) blocks
         blocks = ch[:H2 * s, :W2 * s].reshape(H2, s, W2, s).transpose(0, 2, 1, 3)
-        block_flat = blocks.reshape(H2 * W2, s * s)
+        block_float = blocks.reshape(H2 * W2, s * s)
+        block_int = np.clip(np.round(block_float), 0, 255).astype(np.int32)
         G_flat = G[..., c].reshape(-1)
-        w = np.exp(alpha * Cnorm[c][G_flat[:, None], block_flat])  # (N, s*s)
-        J = (w * block_flat).sum(axis=1) / w.sum(axis=1)
+        w = np.exp(alpha * Cnorm[c][G_flat[:, None], block_int])  # (N, s*s)
+        J = (w * block_float).sum(axis=1) / w.sum(axis=1)
         out[..., c] = J.reshape(H2, W2)
     return out
 
@@ -112,7 +165,28 @@ def lsid_downscale(img, scale, alpha=5.0, K=3, verbose=True):
         print(f"co-occurrence (K={K}, {C}ch) : {t2-t1:.2f}s")
         print(f"guided filter (alpha={alpha}) : {t3-t2:.2f}s")
         print(f"total : {t3-t0:.2f}s")
-    return np.clip(np.round(out), 0, 255).astype(np.uint8)
+    return out
+
+
+def save_image(linear, output, original_profile):
+    """Convert linear RGB (float, 0-255) back to sRGB and save.
+
+    If original_profile is given, convert to that color space and embed the
+    original ICC profile. If it is None, save the sRGB image without a profile.
+    """
+    srgb = srgb_from_linear(np.clip(linear, 0, 255) / 255.0) * 255.0
+    img = Image.fromarray(np.clip(np.round(srgb), 0, 255).astype(np.uint8))
+    if original_profile is not None:
+        try:
+            srgb_profile = ImageCms.createProfile("sRGB")
+            original_profile_obj = profile_from_bytes(original_profile)
+            img = ImageCms.profileToProfile(
+                img, srgb_profile, original_profile_obj, outputMode="RGB"
+            )
+            img.info["icc_profile"] = original_profile
+        except (ImageCms.PyCMSError, OSError) as e:
+            print(f"warning: could not convert back to original profile ({e}); saving as sRGB")
+    img.save(output)
 
 
 def main():
@@ -124,10 +198,13 @@ def main():
     ap.add_argument("--k", "-K", type=int, default=3, help="neighborhood size K (default: 3)")
     args = ap.parse_args()
 
-    img = load_image(args.input)
-    print(f"input : {img.shape[1]}x{img.shape[0]}, mode=RGB")
+    img, original_profile = load_image(args.input)
+    print(
+        f"input : {img.shape[1]}x{img.shape[0]}, mode=RGB, "
+        f"profile={'yes' if original_profile is not None else 'no'}"
+    )
     out = lsid_downscale(img, args.scale, alpha=args.alpha, K=args.k)
-    Image.fromarray(out).save(args.output)
+    save_image(out, args.output, original_profile)
     print(f"output: {out.shape[1]}x{out.shape[0]} -> {args.output}")
 
 
