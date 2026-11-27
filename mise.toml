@@ -1,0 +1,15 @@
+[tools]
+python = "3.15"
+uv = "latest"
+
+[tasks.sync]
+description = "Install dependencies with uv"
+run = "uv sync"
+
+[tasks.run]
+description = "Run LSID downscaler"
+run = "uv run python lsid_downscaler.py"
+
+[tasks.compare]
+description = "Generate comparison images"
+run = "uv run python make_compare.py"
