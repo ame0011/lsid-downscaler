@@ -46,15 +46,15 @@ def side_by_side(imgs, labels, out_path, scale=4):
 
 
 def main():
-    linear, _ = load_image("test_input.png")  # same linear input as the LSID path
-    lsid4 = Image.open("out_lsid_s4.png")
-    lsid8 = Image.open("out_lsid_s8.png")
+    linear, _ = load_image("testsets/test_input.png")  # same linear input as the LSID path
+    lsid4 = Image.open("results/out_lsid_s4.png")
+    lsid8 = Image.open("results/out_lsid_s8.png")
 
     bic4 = bicubic_linear(linear, (192, 256))
     bic8 = bicubic_linear(linear, (96, 128))
 
-    side_by_side([bic4, lsid4], ["Bicubic 4x (linear)", "LSID 4x (alpha=5, K=3)"], "compare_s4.png", scale=2)
-    side_by_side([bic8, lsid8], ["Bicubic 8x (linear)", "LSID 8x (alpha=5, K=3)"], "compare_s8.png", scale=4)
+    side_by_side([bic4, lsid4], ["Bicubic 4x (linear)", "LSID 4x (alpha=5, K=3)"], "results/compare_s4.png", scale=2)
+    side_by_side([bic8, lsid8], ["Bicubic 8x (linear)", "LSID 8x (alpha=5, K=3)"], "results/compare_s8.png", scale=4)
     print("done")
 
 
