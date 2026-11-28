@@ -8,8 +8,9 @@ Based on the paper:
 
 Pipeline (per paper Section III):
   1. Guide image G: uniform average filter with a (2s+1)x(2s+1) kernel on the
-     input, then subsample every s-th pixel (H' = H/s, W' = W/s). Values are
-     rounded to the nearest integer (for co-occurrence lookup).
+     input, then subsample at the centre of every s x s block (H' = H/s,
+     W' = W/s). Values are rounded to the nearest integer (for co-occurrence
+     lookup).
   2. Co-occurrence profile learning: for each channel, build a 256x256 matrix
      C(a, b) = number of times intensity pair (a, b) occurs within the K-neighborhood
      S(i) = i + [-K, K]^2 of any pixel. Normalize by max(C) -> Cnorm in [0, 1].
@@ -33,9 +34,12 @@ Color handling:
 Note on interpretation:
   - The paper does not give an exact pseudocode for the (2s+1)-kernel guide image
     (the phrase "non-overlapping regions" is ambiguous). We apply the uniform
-    average filter to the whole input and sample every s-th pixel, which yields a
-    guide image of size floor(H/s) x floor(W/s). Output pixels correspond exactly
-    to s x s blocks in the input (remainder rows/cols at the border are ignored).
+    average filter to the whole input and sample it at the centre of each
+    s x s block, which yields a guide image of size floor(H/s) x floor(W/s).
+    Sampling at the block's top-left corner instead would make G(p) describe a
+    region shifted (s-1)/2 pixels up-left of the block it weights. Output pixels
+    correspond exactly to s x s blocks in the input (remainder rows/cols at the
+    border are ignored).
   - Color images are processed per channel (co-occurrence matrices computed per
     channel, as the algorithm is defined for scalar intensity).
 """
@@ -116,10 +120,19 @@ def cooccurrence_matrix(ch, K):
 
 
 def guide_image(img, s):
-    """Uniform average filter with (2s+1) kernel, subsample every s-th pixel."""
+    """Uniform average filter with (2s+1) kernel, subsampled at each block's centre.
+
+    Output pixel p is built from the s x s input block starting at (s*i, s*j), so
+    the guide pixel that weights it must come from the same block. Sampling the
+    filtered image at k*s (the block's top edge) would describe a region centred
+    (s-1)//2 pixels up-left of that block, pulling the neighbouring block's
+    content into the weights. Sampling at off + k*s keeps the guide aligned,
+    apart from a residual half-pixel when s is even.
+    """
     filt = uniform_filter(img.astype(np.float64), size=(2 * s + 1, 2 * s + 1, 1), mode="reflect")
     H, W = img.shape[:2]
-    G = filt[::s, ::s]
+    off = (s - 1) // 2
+    G = filt[off::s, off::s]
     # keep only fully-inside blocks (H//s x W//s); remainder rows/cols are ignored
     G = G[: H // s, : W // s]
     return np.clip(np.round(G), 0, 255).astype(np.int32)
