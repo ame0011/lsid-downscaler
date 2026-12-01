@@ -13,3 +13,12 @@ run = "uv run python lsid_downscaler.py"
 [tasks.compare]
 description = "Generate comparison images"
 run = "uv run python make_compare.py"
+
+[tasks.fonts]
+description = "Download Roboto Bold into fonts/"
+run = "uv run python scripts/fetch_roboto.py"
+
+[tasks.make-animation]
+description = "Generate animated WebP of downscaled in-store images"
+depends = ["fonts"]
+run = "uv run python make_animation.py"
