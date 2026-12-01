@@ -3,11 +3,14 @@
 The bicubic baseline is computed in linear RGB space (same input and color
 space as the LSID processing) so the side-by-side comparison isolates the
 LSID algorithm from the color-space processing.
+
+Also writes the LSID reference outputs (`results/out_lsid_s4.png`,
+`results/out_lsid_s8.png`), which double as golden files for the LSID path.
 """
 from PIL import Image, ImageDraw
 import numpy as np
 
-from lsid_downscaler import load_image, srgb_from_linear
+from lsid_downscaler import load_image, lsid_downscale, save_image, srgb_from_linear
 
 
 def bicubic_linear(linear, size):
@@ -20,6 +23,14 @@ def bicubic_linear(linear, size):
     resized = Image.fromarray(lin8).resize(size, Image.BICUBIC)
     srgb = srgb_from_linear(np.asarray(resized, dtype=np.float64) / 255.0) * 255.0
     return Image.fromarray(np.clip(np.round(srgb), 0, 255).astype(np.uint8))
+
+
+def lsid_reference(linear, profile, scale, out_path):
+    """Downscale with LSID at the given scale, save it, and return the saved image."""
+    out = lsid_downscale(linear, scale, verbose=False)
+    save_image(out, out_path, profile)
+    print("saved", out_path, (out.shape[1], out.shape[0]))
+    return Image.open(out_path)
 
 
 def side_by_side(imgs, labels, out_path, scale=4):
@@ -46,12 +57,13 @@ def side_by_side(imgs, labels, out_path, scale=4):
 
 
 def main():
-    linear, _ = load_image("testsets/test_input.png")  # same linear input as the LSID path
-    lsid4 = Image.open("results/out_lsid_s4.png")
-    lsid8 = Image.open("results/out_lsid_s8.png")
+    linear, profile = load_image("testsets/test_input.png")  # same linear input as the LSID path
+    lsid4 = lsid_reference(linear, profile, 4, "results/out_lsid_s4.png")
+    lsid8 = lsid_reference(linear, profile, 8, "results/out_lsid_s8.png")
 
-    bic4 = bicubic_linear(linear, (192, 256))
-    bic8 = bicubic_linear(linear, (96, 128))
+    # the bicubic baseline is resized to the LSID output size
+    bic4 = bicubic_linear(linear, lsid4.size)
+    bic8 = bicubic_linear(linear, lsid8.size)
 
     side_by_side([bic4, lsid4], ["Bicubic 4x (linear)", "LSID 4x (alpha=5, K=3)"], "results/compare_s4.png", scale=2)
     side_by_side([bic8, lsid8], ["Bicubic 8x (linear)", "LSID 8x (alpha=5, K=3)"], "results/compare_s8.png", scale=4)

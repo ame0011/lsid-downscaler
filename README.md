@@ -62,7 +62,7 @@ mise run run -- input.png output.png -s 8.75
 
 ### ドキュメント用のコマンド
 
-比較画像 (`compare_s4.png` `compare_s8.png`) の生成:
+比較画像 (`compare_s4.png` `compare_s8.png`) とLSID参照出力 (`out_lsid_s4.png` `out_lsid_s8.png`) の生成:
 
 ```bash
 mise run compare
@@ -98,14 +98,14 @@ mise run make-animation
 | ファイル | 説明 |
 | -------- | ---- |
 | lsid_downscaler.py | 本体 |
-| make_compare.py | `mise run compare` で使用。比較画像 `compare_s4.png` `compare_s8.png` を `results` 以下に生成する |
+| make_compare.py | `mise run compare` で使用。LSID参照出力 `out_lsid_s4.png` `out_lsid_s8.png` と比較画像 `compare_s4.png` `compare_s8.png` を `results` 以下に生成する |
 | make_animation.py | `mise run animation` で使用。`docs/images/店内-compare.webp` を生成する (EWA Robidoux / EWA Lanczos / LSID の3フレーム比較アニメーション) |
 | scripts/fetch_roboto.py | `mise run animation` で使用。比較アニメーション画像の生成に使うフォントを取得するスクリプト |
 | testsets/test_input.png | テスト用の入力画像 |
 | results/compare_s4.png | 4分の1縮小の比較画像（Bicubic vs LSID）。`mise run compare` による生成物 |
 | results/compare_s8.png | 8分の1縮小の比較画像（Bicubic vs LSID）。`mise run compare` による生成物 |
-| results/out_lsid_s4.png | `testsets/test_input.png` を4分の1に縮小した結果。ゴールデンファイルとしても活用可能 |
-| results/out_lsid_s8.png | `testsets/test_input.png` を8分の1に縮小した結果。ゴールデンファイルとしても活用可能 |
+| results/out_lsid_s4.png | `testsets/test_input.png` を4分の1に縮小した結果。`mise run compare` による生成物で、ゴールデンファイルとしても活用可能 |
+| results/out_lsid_s8.png | `testsets/test_input.png` を8分の1に縮小した結果。`mise run compare` による生成物で、ゴールデンファイルとしても活用可能 |
 | docs/images/店内-compare.webp | EWA RobidouxとEWA LanczosとLSIDの比較アニメーション (`mise run make-animation`) による生成物） |
 | docs/images/店内-ewarobidoux.webp / 店内-ewalanczos.webp / 店内-lsid.webp | 比較アニメーションのフレームソース画像 |
 | AGENTS.md | エージェント向けの指示 |
