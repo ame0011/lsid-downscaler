@@ -7,15 +7,19 @@ Based on the paper:
   arXiv:2510.24334v1, Oct 2025
 
 Pipeline (per paper Section III):
-  1. Guide image G: uniform average filter with a (2s+1)x(2s+1) kernel on the
-     input, then subsample at the centre of every s x s block (H' = H/s,
-     W' = W/s). Values are rounded to the nearest integer (for co-occurrence
+  1. Guide image G: uniform average filter with a (2n+1)x(2n+1) kernel on the
+     input, then subsample at the centre of every n x n block, where
+     n = ceil(scale) is the integer block size (Section IV-D takes the ceiling
+     of a non-integer factor as the neighborhood). The output size is
+     round(H/scale) x round(W/scale), which matches the dimensions of the
+     paper's non-integer figures (2040x1152 -> 233x132 at 8.75, 215x121 at 9.5).
+     Values are rounded to the nearest integer (for co-occurrence
      lookup).
   2. Co-occurrence profile learning: for each channel, build a 256x256 matrix
      C(a, b) = number of times intensity pair (a, b) occurs within the K-neighborhood
      S(i) = i + [-K, K]^2 of any pixel. Normalize by max(C) -> Cnorm in [0, 1].
   3. Co-occurrence guided kernel filtering: for each output pixel p, weight every
-     input pixel j in the s x s block mapped to p by
+     input pixel j in the n x n window mapped to p by
          w_j = exp(alpha * Cnorm(G(p), I(j)))
      and set J(p) = sum(w_j * I(j)) / sum(w_j).
 
@@ -32,19 +36,27 @@ Color handling:
     is saved without one (assumed sRGB on display).
 
 Note on interpretation:
-  - The paper does not give an exact pseudocode for the (2s+1)-kernel guide image
+  - The paper does not give an exact pseudocode for the (2n+1)-kernel guide image
     (the phrase "non-overlapping regions" is ambiguous). We apply the uniform
     average filter to the whole input and sample it at the centre of each
-    s x s block, which yields a guide image of size floor(H/s) x floor(W/s).
-    Sampling at the block's top-left corner instead would make G(p) describe a
-    region shifted (s-1)/2 pixels up-left of the block it weights. Output pixels
-    correspond exactly to s x s blocks in the input (remainder rows/cols at the
-    border are ignored).
+    n x n block. Sampling at the block's top-left corner instead would make
+    G(p) describe a region shifted (n-1)/2 pixels up-left of the block it
+    weights.
+  - Non-integer scale is only described in one sentence (Section IV-D: "first
+    selecting the neighborhood using ceiling value of the non-integer factor and
+    then adapting the scheme of co-occurrence guided kernel filtering"), with no
+    pseudocode. We take n = ceil(scale) as the window size and anchor output
+    pixel p at round(p * scale) in the input. Consecutive windows then overlap by
+    about n - scale pixels (0 overlap when scale is an integer), and border
+    windows are clamped rather than dropped, so no input pixel is discarded.
+    For an integer scale the anchors are exactly p * scale, so behaviour is
+    identical to the s x s block partition.
   - Color images are processed per channel (co-occurrence matrices computed per
     channel, as the algorithm is defined for scalar intensity).
 """
 import argparse
 import io
+import math
 import time
 
 import numpy as np
@@ -119,38 +131,53 @@ def cooccurrence_matrix(ch, K):
     return C / mx
 
 
-def guide_image(img, s):
-    """Uniform average filter with (2s+1) kernel, subsampled at each block's centre.
+def block_starts(count, size, scale, n):
+    """First input pixel of the n x n window that feeds output pixel p.
 
-    Output pixel p is built from the s x s input block starting at (s*i, s*j), so
-    the guide pixel that weights it must come from the same block. Sampling the
-    filtered image at k*s (the block's top edge) would describe a region centred
-    (s-1)//2 pixels up-left of that block, pulling the neighbouring block's
-    content into the weights. Sampling at off + k*s keeps the guide aligned,
-    apart from a residual half-pixel when s is even.
+    Output pixel p covers the fractional footprint [p*scale, (p+1)*scale), so its
+    window is anchored at round(p*scale). Anchoring at p*scale (the window's top
+    edge) instead would describe a region centred (n-1)//2 pixels up-left of that
+    window, pulling the neighbouring window's content into the weights. The last
+    windows are clamped so they stay inside the image; for an integer scale the
+    anchors are exactly p*scale.
     """
-    filt = uniform_filter(img.astype(np.float64), size=(2 * s + 1, 2 * s + 1, 1), mode="reflect")
+    starts = np.floor(np.arange(count, dtype=np.float64) * scale + 0.5).astype(np.int64)
+    return np.clip(starts, 0, size - n)
+
+
+def guide_image(img, n, row_start, col_start):
+    """Uniform average filter with (2n+1) kernel, sampled at each window's centre.
+
+    The output pixel is built from the n x n window starting at (row_start[p],
+    col_start[p]), so the guide pixel that weights it must come from the same
+    window. Sampling at off + start keeps the guide aligned, apart from a
+    residual half-pixel when n is even.
+    """
     H, W = img.shape[:2]
-    off = (s - 1) // 2
-    G = filt[off::s, off::s]
-    # keep only fully-inside blocks (H//s x W//s); remainder rows/cols are ignored
-    G = G[: H // s, : W // s]
+    filt = uniform_filter(img.astype(np.float64), size=(2 * n + 1, 2 * n + 1, 1), mode="reflect")
+    off = (n - 1) // 2
+    rows = np.clip(row_start + off, 0, H - 1)
+    cols = np.clip(col_start + off, 0, W - 1)
+    G = filt[np.ix_(rows, cols)]
     return np.clip(np.round(G), 0, 255).astype(np.int32)
 
 
-def guided_filter(img, G, Cnorm, s, alpha):
+def guided_filter(img, G, Cnorm, n, row_start, col_start, alpha):
     """Co-occurrence guided kernel filtering (vectorized over output pixels)."""
     H, W, C = img.shape
     H2, W2, _ = G.shape
     out = np.zeros((H2, W2, C), dtype=np.float64)
+    rows = (row_start[:, None] + np.arange(n)).reshape(H2, 1, n, 1)
+    cols = (col_start[:, None] + np.arange(n)).reshape(1, W2, 1, n)
+    # (H2, W2, n, n) gather index -> (H2*W2, n*n) blocks, same pixel order as the
+    # integer path's reshape
+    idx = (rows * W + cols).reshape(H2 * W2, n * n)
     for c in range(C):
-        ch = img[..., c]  # float64 linear (0-255)
-        # (H2, s, W2, s) -> (H2*W2, s*s) blocks
-        blocks = ch[:H2 * s, :W2 * s].reshape(H2, s, W2, s).transpose(0, 2, 1, 3)
-        block_float = blocks.reshape(H2 * W2, s * s)
+        ch = np.ascontiguousarray(img[..., c])  # float64 linear (0-255)
+        block_float = ch.reshape(-1)[idx]
         block_int = np.clip(np.round(block_float), 0, 255).astype(np.int32)
         G_flat = G[..., c].reshape(-1)
-        w = np.exp(alpha * Cnorm[c][G_flat[:, None], block_int])  # (N, s*s)
+        w = np.exp(alpha * Cnorm[c][G_flat[:, None], block_int])  # (N, n*n)
         J = (w * block_float).sum(axis=1) / w.sum(axis=1)
         out[..., c] = J.reshape(H2, W2)
     return out
@@ -159,10 +186,20 @@ def guided_filter(img, G, Cnorm, s, alpha):
 def lsid_downscale(img, scale, alpha=5.0, K=3, verbose=True):
     t0 = time.time()
     H, W, C = img.shape
-    if H < scale or W < scale:
+    # The paper picks the ceiling of a non-integer factor as the neighborhood
+    # size (Section IV-D); for an integer scale n == scale.
+    n = math.ceil(scale)
+    if n > H or n > W:
         raise ValueError(f"Image ({H}x{W}) is too small for scale {scale}x")
+    H2 = int(np.floor(H / scale + 0.5))
+    W2 = int(np.floor(W / scale + 0.5))
+    if H2 < 1 or W2 < 1:
+        raise ValueError(f"Scale {scale}x leaves no output pixel for image ({H}x{W})")
 
-    G = guide_image(img, scale)
+    row_start = block_starts(H2, H, scale, n)
+    col_start = block_starts(W2, W, scale, n)
+
+    G = guide_image(img, n, row_start, col_start)
     t1 = time.time()
 
     Cnorm = np.zeros((C, 256, 256), dtype=np.float64)
@@ -170,10 +207,11 @@ def lsid_downscale(img, scale, alpha=5.0, K=3, verbose=True):
         Cnorm[c] = cooccurrence_matrix(img[..., c], K)
     t2 = time.time()
 
-    out = guided_filter(img, G, Cnorm, scale, alpha)
+    out = guided_filter(img, G, Cnorm, n, row_start, col_start, alpha)
     t3 = time.time()
 
     if verbose:
+        print(f"scale : {scale}x -> {n}x{n} window (ceil), output {W2}x{H2}")
         print(f"guide image : {G.shape[1]}x{G.shape[0]}  ({t1-t0:.2f}s)")
         print(f"co-occurrence (K={K}, {C}ch) : {t2-t1:.2f}s")
         print(f"guided filter (alpha={alpha}) : {t3-t2:.2f}s")
@@ -206,10 +244,14 @@ def main():
     ap = argparse.ArgumentParser(description="LSID - Large Scale Image Downscaling (arXiv:2510.24334)")
     ap.add_argument("input", help="input image path")
     ap.add_argument("output", help="output image path")
-    ap.add_argument("--scale", "-s", type=int, required=True, help="downscaling factor (e.g. 4)")
+    ap.add_argument("--scale", "-s", type=float, required=True,
+                    help="downscaling factor, must be greater than 1; fractional values are accepted (e.g. 4 or 8.75)")
     ap.add_argument("--alpha", "-a", type=float, default=5.0, help="co-occurrence weight strength (default: 5.0)")
     ap.add_argument("--k", "-K", type=int, default=3, help="neighborhood size K (default: 3)")
     args = ap.parse_args()
+
+    if not math.isfinite(args.scale) or args.scale <= 1:
+        ap.error("--scale must be a finite number greater than 1")
 
     img, original_profile = load_image(args.input)
     print(
