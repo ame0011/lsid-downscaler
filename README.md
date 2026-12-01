@@ -1,0 +1,130 @@
+# LSID-Downscaler
+
+[Large-Scale Image Downscaling (LSID)](https://arxiv.org/abs/2510.24334)を使用してCPUで高品質に画像を縮小するプログラムです。  
+概念実証が目的でありコードをシンプルに保っています。  
+[ImageMagickのドキュメント](https://usage.imagemagick.org/filter/nicolas/)を参考に、リニアRGBにしてからLSIDで縮小処理しています。
+そのため論文とは完全に合致していません。
+
+入出力に対応している画像形式は、PNG, JPEG, BMP, TIFF, GIF, WebP, PPM/PGM/PNM, TGA, ICO, MPO, JPEG 2000 (jp2/j2k/…), AVIF, QOI, PCX, SGI系, DIB, DDSです。
+
+## 比較結果
+
+主観的な評価: **リンギングがないにもかかわらずImageMagick v7.1.2-36のEWA系フィルターよりもシャープな結果が得られました。**  
+多くの縮小フィルターはリンギングを起こすかぼやけることを考えるとすごい進歩だと思います。
+
+### テスト画像
+
+BicubicとLSIDの比較。
+Bicubicはぼやけており模様も潰れているが、LSIDは模様を維持しており輪郭もくっきりしている上リンギングを起こしていない。
+
+![](results/compare_s8.png)
+
+### 実写、商品棚
+
+EWA Robidoux ≒  EWA Lanczos < LSID
+
+![テスト画像、未加工](testsets/test_input.png)
+![テスト画像のBicubicとLSIDの8分の1縮小を並べた比較](results/compare_s8.png)
+
+![EWA RobidouxとEWA LanczosとLSIDの比較アニメーション、店内画像](docs/images/店内-compare.webp)
+
+### アニメ、キャラクターの顔
+
+主観的な評価: こちらはBoxの方が好ましく感じた。  
+非常に小さく縮小されたアイコンという状況では多少線や特徴が強調されたほうが良い。  
+LSIDは小さな画素数で原画を忠実に再現しているのはわかるが、アイコンという用途まで見るとBoxが好ましく感じる。
+
+LSID < EWA Robidoux < Box
+
+(ここに比較画像を貼る)
+
+## セットアップ
+
+[mise](https://mise.jdx.dev/) と [uv](https://docs.astral.sh/uv/) を使用します。
+
+```bash
+mise install
+mise run sync
+```
+
+## 使い方
+
+`input.png` を4分の1に縮小して `output.png` に書き出す:
+
+- `-s`, `--scale`: 縮小倍率、自然数を指定する。
+- `-a`, `--alpha`: (任意) Co-occurrence重みの強さ、小数を指定する。大きいほどCo-occurrence行列の値(出現頻度の正規化値)が重みに強く反映され、ガイド像と同じ強度の画素をより強く選ぶ。小さいほど重み付けは均一に近づき、0に近いと全画素の重みがほぼ同じになり事実上Boxリサイズになる。既定は5。
+- `-K`, `--k`: (任意) Co-occurrence計算の近傍サイズ、自然数を指定する。大きいほど広い範囲の統計情報を使ってガイド像に適した重みをつけるが計算量は増える。`-s` 以上の値が望ましい ( K ≥ s )。既定は3。
+
+```bash
+mise run run -- input.png output.png -s 4
+```
+
+### ドキュメント用のコマンド
+
+比較画像 (`compare_s4.png` `compare_s8.png`) の生成:
+
+```bash
+mise run compare
+```
+
+比較アニメーションの生成:
+
+```bash
+mise run make-animation
+```
+
+あくまで複数枚の画像から1つのアニメーション画像を作るものであり、事前にそれぞれの手法で縮小した画像を用意しておく必要があります。
+また入力および出力画像のパスはハードコードされています。
+
+## 既知の制限
+
+- 入力サイズが `--scale` で割り切れない場合は端のピクセルが切り捨てられます
+- `--scale` は下の論文とは異なり整数のみを受け入れます
+- WebP, AVIFは非可逆圧縮で保存される (品質指定は不可)
+  - JPEG 2000は可逆
+- ビット深度は8Bitのみの対応
+  - 16Bit RGBはPillowによって8Bitに落とされます
+- 透過情報は破棄される
+- CMYK色空間はRGBと誤って解釈される
+- アニメーション画像は最初の1フレームのみの静止画像になる (他のフレームは破棄される)
+- ICCプロファイルに非対応
+- 遅い。並列化によって5倍以上速くなる可能性あり
+  - co-occurrenceが特に遅く最適化の余地も大きい
+  - guided filterもそこまで時間はかかってないが並列化可能
+
+## プロジェクト構造
+
+| ファイル | 説明 |
+| -------- | ---- |
+| lsid_downscaler.py | 本体 |
+| make_compare.py | `mise run compare` で使用。比較画像 `compare_s4.png` `compare_s8.png` を `results` 以下に生成する |
+| make_animation.py | `mise run animation` で使用。`docs/images/店内-compare.webp` を生成する (EWA Robidoux / EWA Lanczos / LSID の3フレーム比較アニメーション) |
+| scripts/fetch_roboto.py | `mise run animation` で使用。比較アニメーション画像の生成に使うフォントを取得するスクリプト |
+| testsets/test_input.png | テスト用の入力画像 |
+| results/compare_s4.png | 4分の1縮小の比較画像（Bicubic vs LSID）。`mise run compare` による生成物 |
+| results/compare_s8.png | 8分の1縮小の比較画像（Bicubic vs LSID）。`mise run compare` による生成物 |
+| results/out_lsid_s4.png | `testsets/test_input.png` を4分の1に縮小した結果。ゴールデンファイルとしても活用可能 |
+| results/out_lsid_s8.png | `testsets/test_input.png` を8分の1に縮小した結果。ゴールデンファイルとしても活用可能 |
+| docs/images/店内-compare.webp | EWA RobidouxとEWA LanczosとLSIDの比較アニメーション (`mise run make-animation`) による生成物） |
+| docs/images/店内-ewarobidoux.webp / 店内-ewalanczos.webp / 店内-lsid.webp | 比較アニメーションのフレームソース画像 |
+| AGENTS.md | エージェント向けの指示 |
+| README.md | 本ドキュメント |
+| mise.toml | miseの設定ファイル |
+| pyproject.toml | uvの設定ファイル |
+| uv.lock | uvのロックファイル |
+| .gitignore | git の除外設定 |
+| LICENSE | ライセンス (Apache-2.0) |
+
+## クレジット
+
+以下のライブラリを使用しています。
+
+- [NumPy](https://numpy.org/) — 数値計算
+- [Pillow](https://python-pillow.github.io/) — 画像の入出力・色空間変換
+- [SciPy](https://scipy.org/) — フィルタ処理
+
+本実装は以下の論文に基づいています。
+
+Suvrojit Mitra, G B Kevin Arjun, Sanjay Ghosh,  
+["High-Quality and Large-Scale Image Downscaling for Modern Display Devices"](https://arxiv.org/abs/2510.24334),  
+arXiv:2510.24334, 2025.
