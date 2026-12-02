@@ -13,15 +13,17 @@ Pipeline (per paper Section III):
      of a non-integer factor as the neighborhood). The output size is
      round(H/scale) x round(W/scale), which matches the dimensions of the
      paper's non-integer figures (2040x1152 -> 233x132 at 8.75, 215x121 at 9.5).
-     Values are rounded to the nearest integer (for co-occurrence
-     lookup).
+     The filtered values are averaged in linear light and only quantized to 8-bit
+     integers in the display domain when used as co-occurrence lookup keys.
   2. Co-occurrence profile learning: for each channel, build a 256x256 matrix
      C(a, b) = number of times intensity pair (a, b) occurs within the K-neighborhood
      S(i) = i + [-K, K]^2 of any pixel. Normalize by max(C) -> Cnorm in [0, 1].
   3. Co-occurrence guided kernel filtering: for each output pixel p, weight every
      input pixel j in the n x n window mapped to p by
-         w_j = exp(alpha * Cnorm(G(p), I(j)))
-     and set J(p) = sum(w_j * I(j)) / sum(w_j).
+         w_j = exp(alpha * Cnorm(G8(p), I8(j)))
+     where G8 and I8 are the guide and input values quantized to 8-bit display
+     intensities, and set J(p) = sum(w_j * I(j)) / sum(w_j) with I(j) the
+     linear-light value being averaged.
 
 Color handling:
   - Image processing is performed in linear RGB (per ImageMagick's guidance that
@@ -34,6 +36,12 @@ Color handling:
     input had an ICC profile, converted to that color space and the original
     profile is embedded in the output. If the input had no profile, the output
     is saved without one (assumed sRGB on display).
+  - The co-occurrence matrix is defined on 8-bit intensity values, so the lookup
+    keys (the guide value and each input pixel's value) are quantized in the
+    display domain rather than in linear light. Quantizing linear values collapses
+    the shadow range -- sRGB 0-63 fits into only 14 linear integers -- which
+    flattens the co-occurrence rows and degrades the filter toward a box average
+    in dark areas. The weighted average itself stays in linear light.
 
 Note on interpretation:
   - The paper does not give an exact pseudocode for the (2n+1)-kernel guide image
@@ -74,6 +82,18 @@ def srgb_from_linear(v):
     return np.where(v < 0.0031308, 12.92 * v, 1.055 * v ** (1 / 2.4) - 0.055)
 
 
+def quantize_intensity(linear):
+    """Quantize linear-light values (0-255 scale) to 8-bit display intensities.
+
+    These are the integer keys the co-occurrence matrix is indexed by, and the
+    matrix is defined on 8-bit intensity values, so the conversion to the display
+    domain happens before rounding. See the module docstring for why quantizing in
+    linear light is wrong.
+    """
+    srgb = srgb_from_linear(np.clip(linear, 0.0, 255.0) / 255.0) * 255.0
+    return np.clip(np.round(srgb), 0, 255).astype(np.int32)
+
+
 def profile_from_bytes(icc):
     """Open an ICC profile given as raw bytes (ImageCms needs a file-like object)."""
     return ImageCms.getOpenProfile(io.BytesIO(icc))
@@ -110,11 +130,14 @@ def load_image(path):
     return linear, original_profile
 
 
-def cooccurrence_matrix(ch, K):
-    """256x256 co-occurrence matrix for one channel (float linear image)."""
-    H, W = ch.shape
+def cooccurrence_matrix(ch_i, K):
+    """256x256 co-occurrence matrix for one channel of quantized 8-bit intensities.
+
+    ch_i is an int array of 0-255 display-domain values, i.e. the output of
+    quantize_intensity().
+    """
+    H, W = ch_i.shape
     C = np.zeros((256, 256), dtype=np.int64)
-    ch_i = np.clip(np.round(ch), 0, 255).astype(np.int32)
     for dy in range(-K, K + 1):
         for dx in range(-K, K + 1):
             y0 = max(0, -dy)
@@ -151,7 +174,8 @@ def guide_image(img, n, row_start, col_start):
     The output pixel is built from the n x n window starting at (row_start[p],
     col_start[p]), so the guide pixel that weights it must come from the same
     window. Sampling at off + start keeps the guide aligned, apart from a
-    residual half-pixel when n is even.
+    residual half-pixel when n is even. The filter averages linear-light values;
+    the sampled result is quantized to display intensities for the lookup.
     """
     H, W = img.shape[:2]
     filt = uniform_filter(img.astype(np.float64), size=(2 * n + 1, 2 * n + 1, 1), mode="reflect")
@@ -159,11 +183,16 @@ def guide_image(img, n, row_start, col_start):
     rows = np.clip(row_start + off, 0, H - 1)
     cols = np.clip(col_start + off, 0, W - 1)
     G = filt[np.ix_(rows, cols)]
-    return np.clip(np.round(G), 0, 255).astype(np.int32)
+    return quantize_intensity(G)
 
 
-def guided_filter(img, G, Cnorm, n, row_start, col_start, alpha):
-    """Co-occurrence guided kernel filtering (vectorized over output pixels)."""
+def guided_filter(img, img_int, G, Cnorm, n, row_start, col_start, alpha):
+    """Co-occurrence guided kernel filtering (vectorized over output pixels).
+
+    img holds the linear-light values that are averaged, img_int their 8-bit
+    display-domain quantization used as co-occurrence lookup keys; gathering the
+    latter avoids re-evaluating the transfer function per window pixel.
+    """
     H, W, C = img.shape
     H2, W2, _ = G.shape
     out = np.zeros((H2, W2, C), dtype=np.float64)
@@ -175,7 +204,7 @@ def guided_filter(img, G, Cnorm, n, row_start, col_start, alpha):
     for c in range(C):
         ch = np.ascontiguousarray(img[..., c])  # float64 linear (0-255)
         block_float = ch.reshape(-1)[idx]
-        block_int = np.clip(np.round(block_float), 0, 255).astype(np.int32)
+        block_int = np.ascontiguousarray(img_int[..., c]).reshape(-1)[idx]
         G_flat = G[..., c].reshape(-1)
         w = np.exp(alpha * Cnorm[c][G_flat[:, None], block_int])  # (N, n*n)
         J = (w * block_float).sum(axis=1) / w.sum(axis=1)
@@ -202,12 +231,14 @@ def lsid_downscale(img, scale, alpha=5.0, K=3, verbose=True):
     G = guide_image(img, n, row_start, col_start)
     t1 = time.time()
 
+    # Quantize once: the co-occurrence matrix and the filter's lookup keys share it.
+    img_int = quantize_intensity(img)
     Cnorm = np.zeros((C, 256, 256), dtype=np.float64)
     for c in range(C):
-        Cnorm[c] = cooccurrence_matrix(img[..., c], K)
+        Cnorm[c] = cooccurrence_matrix(img_int[..., c], K)
     t2 = time.time()
 
-    out = guided_filter(img, G, Cnorm, n, row_start, col_start, alpha)
+    out = guided_filter(img, img_int, G, Cnorm, n, row_start, col_start, alpha)
     t3 = time.time()
 
     if verbose:
