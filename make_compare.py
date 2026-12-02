@@ -18,10 +18,26 @@ def bicubic_linear(linear, size):
 
     linear: float64 (H, W, C) array in [0, 255].
     Returns an sRGB-encoded RGB Image of the given size.
+
+    Each channel is resized as a float32 ("F") image. PIL resizes 8-bit images
+    through a quantized input, and linear-light values leave only 13 levels for
+    the whole sRGB 0-63 range, which blurs the dark areas of the baseline while
+    the LSID path works on floats. Overshoot is left in place and clamped only
+    when encoding to sRGB, as real resizers do.
     """
-    lin8 = np.clip(np.round(linear), 0, 255).astype(np.uint8)
-    resized = Image.fromarray(lin8).resize(size, Image.BICUBIC)
-    srgb = srgb_from_linear(np.asarray(resized, dtype=np.float64) / 255.0) * 255.0
+    resized = np.stack(
+        [
+            np.asarray(
+                Image.fromarray(
+                    linear[..., c].astype(np.float32), mode="F"
+                ).resize(size, Image.BICUBIC),
+                dtype=np.float64,
+            )
+            for c in range(linear.shape[2])
+        ],
+        axis=2,
+    )
+    srgb = srgb_from_linear(np.clip(resized, 0.0, 255.0) / 255.0) * 255.0
     return Image.fromarray(np.clip(np.round(srgb), 0, 255).astype(np.uint8))
 
 
