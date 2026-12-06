@@ -10,14 +10,64 @@
 ## 比較結果
 
 主観的な評価: **リンギングがないにもかかわらずImageMagick v7.1.2-36のEWA系フィルターよりもシャープな結果が得られました。**  
-多くの縮小フィルターはリンギングを起こすかぼやけることを考えるとすごい進歩だと思います。
+多くの縮小フィルターはリンギングを起こすかぼやけることを考えると進歩だと思います。
+
+比較対象には「Box」「EWA Robidoux」「EWA Lanczos」「Hermite (2次元)」を選びツールにImageMagickを使いました。  
+それぞれの理由と使用したコマンドを以下に示します:
+
+- Box: LSIDのベース。縮小において評価が高い。移動平均法とも呼ばれる
+  - `magick input.png -colorspace RGB -scale 12.5% -colorspace sRGB output.png`
+- EWA Robidoux: ImageMagickの円筒型フィルターを使用した高品質なリサイズコマンドである `-distort Resize` の既定。シャープさ・モアレ・リンギングのバランスが良いとされる
+  - `magick input.png -colorspace RGB -distort Resize 12.5% -colorspace sRGB output.png`
+- EWA Lanczos: 人気のLanczosフィルターを円筒形に拡張し改良したもの
+  - `magick input.png -colorspace RGB -filter Lanczos -distort Resize 12.5% -colorspace sRGB output.png`
+- Hermite: リンギングが生じない中で高画質
+  - `magick input.png -colorspace RGB -filter Hermite -distort Resize 12.5% -colorspace sRGB output.png`
+
+比較はいずれも8分の1縮小で `-K 10` としています。
 
 ### テスト画像
 
-BicubicとLSIDの比較。
-Bicubicはぼやけており模様も潰れているが、LSIDは模様を維持しており輪郭もくっきりしている上リンギングを起こしていない。
+BicubicとLSIDとBoxの比較。  
+Bicubicはぼやけており模様も潰れている上にリンギングを起こしてしまっている。  
+Boxは模様を維持し輪郭はくっきりしてリンギングもないが、模様が強調されすぎている。  
+LSIDは模様を維持し輪郭もくっきりしている上リンギングを起こしていない。
 
-![](results/compare_s8.png)
+EWA Robidoux・EWA Lanczosはリンギングが生じて悪い結果になることが分かりきっているので割愛させていただきます。
+
+主観的な評価: Bicubic ≒ Box < LSID
+
+![テスト画像、未加工](testsets/test_input.png)
+![テスト画像のBicubicとLSIDの8分の1縮小をサイドバイサイドで比較](results/compare_s8.png)
+
+アニメーションでの比較、8分の1縮小後に見やすいよう最近傍補間で4倍に拡大しています
+
+![テスト画像のBicubicとBoxとHermiteとLSIDの8分の1縮小をアニメーションで比較](docs/images/test_input-compare.webp)
+
+### 実写、夜の秋葉原の看板
+
+主観的な評価: LSIDは全体的に優れておりほぼ完璧。  
+次点でHermiteが少しボケるがジャギーも少し抑えられる。  
+EWA Lanczosはリンギングが酷い。
+
+外階段はLSIDとHermiteが良く、Boxに少しジャギーが見られる。  
+EWA Robidouxではリンギングは生じ、EWA Lanczosでさらに増える。
+
+街路樹はLSIDが1番優れており、Boxはやや輪郭が強すぎ、EWA Lanczosはさらに悪化しリンギングを生じている。  
+EWA Robidouxは既存手法では最もマシだがLSIDに及ばず。
+
+鉄骨はLSIDとBoxとHermiteが良く、EWA Robidouxではリンギングが生じ、EWA Lanczosは更に悪化する。
+
+看板のアニメキャラクターはLSIDとBoxとHermiteとEWA Robidouxが良く、EWA Lanczosはリンギングを生じている。  
+EWA Robidouxは正確には少しリンギングを生じているが許容範囲、しかしEWA Lanczosでは明らかなノイズと感じるほどに悪化。
+
+一方で「amiami」の看板のフレーム上部はLSIDでややジャギーでありHermiteが最も良い。
+
+EWA Lanczos < EWA Robidoux < Box ≒ Hermite < LSID
+
+![秋葉原の夜景、比較アニメーション](docs/images/akihabara-compare.webp)
+
+[元本へのリンク](https://ame.pixelunion.eu/share/sMWugzg1Neq6lMFbnnuMPV1PpTUsT08BjGHnCn65SnigGit9Wys987GU4U4lfuS-YCA)
 
 ### 実写、商品棚
 
