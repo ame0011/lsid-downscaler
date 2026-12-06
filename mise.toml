@@ -22,3 +22,7 @@ run = "uv run python scripts/fetch_roboto.py"
 description = "Generate an animated WebP comparing the given images"
 depends = ["fonts"]
 run = "uv run python make_animation.py"
+
+[tasks.make-magick]
+description = "Generate ImageMagick downscaled images (box/ewarobidoux/ewalanczos/hermite)"
+run = "uv run python docs/make_magick.py"
