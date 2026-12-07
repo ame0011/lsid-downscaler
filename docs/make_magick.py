@@ -48,7 +48,7 @@ def main() -> None:
     for method, operation in METHODS.items():
         path = output.with_name(f"{output.stem}-{method}{output.suffix}")
         command = ["magick", args.input, "-colorspace", "RGB", *operation,
-                   "-colorspace", "sRGB", str(path)]
+                   "-colorspace", "sRGB", "-quality", "100", str(path)]
         try:
             subprocess.run(command, check=True)
         except FileNotFoundError:
