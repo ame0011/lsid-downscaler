@@ -86,13 +86,17 @@ EWA Lanczos < EWA Robidoux < Hermite < Box ≒ LSID
 
 ### アニメ、キャラクターの顔
 
-主観的な評価: こちらはBoxの方が好ましく感じた。  
-非常に小さく縮小されたアイコンという状況では多少線や特徴が強調されたほうが良い。  
-LSIDは小さな画素数で原画を忠実に再現しているのはわかるが、アイコンという用途まで見るとBoxが好ましく感じる。
+Krea2 Turbo (Int8 Convrot量子化版)を使って生成したアニメ風の画像。  
+こちらは4分の1の縮小となります。
 
-LSID < EWA Robidoux < Box
+主観的な評価: BoxとLSIDが最も良い  
+この両者の差は知覚できなかった。
 
-(ここに比較画像を貼る)
+EWA Lanczos < EWA Robidoux < Hermite < Box ≒ LSID
+
+![アニメ画像、比較アニメーション](docs/images/anime-compare.webp)
+
+[元本へのリンク](https://ame.pixelunion.eu/share/7dj05xSb5AlDsa4eGSVJHqCvpN7fHHOfkNmYL7oQM7yz59Z1xQ_jG4bVWh_2RiBRfYs)
 
 ## セットアップ
 
