@@ -13,7 +13,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 FONT_PATH = ROOT / "fonts" / "Roboto-Bold.ttf"
 
 DURATION_MS = 1000

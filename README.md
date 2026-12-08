@@ -164,9 +164,9 @@ mise run make-animation -- downscaled-ewarobidoux.png downscaled-lsid.png -l "EW
 | ファイル | 説明 |
 | -------- | ---- |
 | lsid_downscaler.py | 本体 |
-| make_compare.py | `mise run compare` で使用。LSID参照出力 `out_lsid_s4.png` `out_lsid_s8.png` と比較画像 `compare_s4.png` `compare_s8.png` を `results` 以下に生成する |
-| make_animation.py | `mise run make-animation` で使用。指定した複数の画像からアニメーション画像を生成する |
-| docs/make_magick.py | `mise run make-magick` で使用。READMEの比較対象としたImageMagickの4手法 (Box, EWA Robidoux, EWA Lanczos, Hermite) による縮小画像を一括生成する |
+| scripts/make_compare.py | `mise run compare` で使用。LSID参照出力 `out_lsid_s4.png` `out_lsid_s8.png` と比較画像 `compare_s4.png` `compare_s8.png` を `results` 以下に生成する |
+| scripts/make_animation.py | `mise run make-animation` で使用。指定した複数の画像からアニメーション画像を生成する |
+| scripts/make_magick.py | `mise run make-magick` で使用。READMEの比較対象としたImageMagickの4手法 (Box, EWA Robidoux, EWA Lanczos, Hermite) による縮小画像を一括生成する |
 | scripts/fetch_roboto.py | `mise run make-animation` で使用。アニメーション画像の生成に使うフォントを取得するスクリプト |
 | testsets/ | テスト用の入力画像を置いておくところ |
 | testsets/test_input.png | テスト用の入力画像 |
