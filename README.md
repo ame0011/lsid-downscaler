@@ -168,13 +168,14 @@ mise run make-animation -- downscaled-ewarobidoux.png downscaled-lsid.png -l "EW
 | make_animation.py | `mise run make-animation` で使用。指定した複数の画像からアニメーション画像を生成する |
 | docs/make_magick.py | `mise run make-magick` で使用。READMEの比較対象としたImageMagickの4手法 (Box, EWA Robidoux, EWA Lanczos, Hermite) による縮小画像を一括生成する |
 | scripts/fetch_roboto.py | `mise run make-animation` で使用。アニメーション画像の生成に使うフォントを取得するスクリプト |
+| testsets/ | テスト用の入力画像を置いておくところ |
 | testsets/test_input.png | テスト用の入力画像 |
+| results/ | 生成した結果を置いておくところ |
 | results/compare_s4.png | 4分の1縮小の比較画像（Bicubic vs LSID）。`mise run compare` による生成物 |
 | results/compare_s8.png | 8分の1縮小の比較画像（Bicubic vs LSID）。`mise run compare` による生成物 |
 | results/out_lsid_s4.png | `testsets/test_input.png` を4分の1に縮小した結果。`mise run compare` による生成物で、ゴールデンファイルとしても活用可能 |
 | results/out_lsid_s8.png | `testsets/test_input.png` を8分の1に縮小した結果。`mise run compare` による生成物で、ゴールデンファイルとしても活用可能 |
-| docs/images/店内-compare.webp | EWA RobidouxとEWA LanczosとLSIDの比較アニメーション (`mise run make-animation`) による生成物） |
-| docs/images/店内-ewarobidoux.webp / 店内-ewalanczos.webp / 店内-lsid.webp | 比較アニメーションのフレームソース画像 |
+| docs/images/ | ドキュメントで使用する比較アニメーション画像を置いておくところ |
 | AGENTS.md | エージェント向けの指示 |
 | README.md | 本ドキュメント |
 | mise.toml | miseの設定ファイル |
