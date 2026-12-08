@@ -118,14 +118,20 @@ mise run run -- input.png output.png -s 8.75
 mise run compare
 ```
 
-比較アニメーションの生成:
+比較アニメーションの生成 (1画像 = 1フレーム):
 
 ```bash
-mise run make-animation
+mise run make-animation -- frame1.png frame2.png frame3.png -o out.webp
 ```
 
-あくまで複数枚の画像から1つのアニメーション画像を作るものであり、事前にそれぞれの手法で縮小した画像を用意しておく必要があります。
-また入力および出力画像のパスはハードコードされています。
+- `--label`, `-l` (任意): 各フレームのラベル。画像1枚につき1回ずつ指定する。省略するとファイル名 (拡張子なし) が使われる。
+- `--output`, `-o` (必須): アニメーション画像の出力先。
+
+フレームはすべて同じサイズである必要があります。
+
+```bash
+mise run make-animation -- downscaled-ewarobidoux.png downscaled-lsid.png -l "EWA Robidoux" -l "LSID" -o downscale-compare.webp
+```
 
 ## 既知の制限
 
