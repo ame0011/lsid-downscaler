@@ -71,12 +71,14 @@ EWA Lanczos < EWA Robidoux < Box ≒ Hermite < LSID
 
 ### 実写、商品棚
 
-EWA Robidoux ≒  EWA Lanczos < LSID
+主観的な評価: BoxとLSIDが最も良い、Hermiteはややぼやける
 
-![テスト画像、未加工](testsets/test_input.png)
-![テスト画像のBicubicとLSIDの8分の1縮小を並べた比較](results/compare_s8.png)
+EWA Lanczos < EWA Robidoux < Hermite < Box ≒ LSID
 
-![EWA RobidouxとEWA LanczosとLSIDの比較アニメーション、店内画像](docs/images/店内-compare.webp)
+![店内画像、比較アニメーション](docs/images/店内-compare-1.webp)
+![店内画像、比較アニメーション](docs/images/店内-compare-2.webp)
+
+[元本へのリンク](https://ame.pixelunion.eu/share/AyNn8sZpqbzoccdzkEGBNaMVa3Jy0kFHmhndZ-G5QsljKKh-ecTYNaWddfhkx71XtpI)
 
 ### アニメ、キャラクターの顔
 
