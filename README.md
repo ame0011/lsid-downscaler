@@ -28,21 +28,25 @@
 
 ### テスト画像
 
-BicubicとLSIDとBoxの比較。  
-Bicubicはぼやけており模様も潰れている上にリンギングを起こしてしまっている。  
+単純な図形が書かれた画像。
+
+主観的な評価: LSIDが最も良い
+
+Bicubicはぼやけており模様も潰れてしまって上にリンギングを起こしてしまっている。  
 Boxは模様を維持し輪郭はくっきりしてリンギングもないが、模様が強調されすぎている。  
+Hermiteはぼやけて模様が潰れてしまっているが、輪郭はくっきりしている。
 LSIDは模様を維持し輪郭もくっきりしている上リンギングを起こしていない。
 
 EWA Robidoux・EWA Lanczosはリンギングが生じて悪い結果になることが分かりきっているので割愛させていただきます。
 
-主観的な評価: Bicubic ≒ Box < LSID
+Bicubic < Hermite ≒ Box < LSID
 
-![テスト画像、未加工](testsets/test_input.png)
-![テスト画像のBicubicとLSIDの8分の1縮小をサイドバイサイドで比較](results/compare_s8.png)
+![単純な図形と模様が描かれた画像、オリジナル](testsets/test_input.png)
+![BicubicとLSIDの8分の1縮小をサイドバイサイドで比較](results/compare_s8.png)
 
 アニメーションでの比較、8分の1縮小後に見やすいよう最近傍補間で4倍に拡大しています
 
-![テスト画像のBicubicとBoxとHermiteとLSIDの8分の1縮小をアニメーションで比較](docs/images/test_input-compare.webp)
+![BicubicとBoxとHermiteとLSIDの8分の1縮小をアニメーションで比較](docs/images/test_input-compare.webp)
 
 ### 実写、夜の秋葉原の看板
 
